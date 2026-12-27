@@ -1,0 +1,6 @@
+/target/
+/WindowCloak.exe
+/WindowCloak.old*
+/cloak.cfg
+*.bak
+*.tmp

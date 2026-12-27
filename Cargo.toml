@@ -1,0 +1,15 @@
+[package]
+name = "window-cloak"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "WindowCloak"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"
