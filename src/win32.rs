@@ -10,30 +10,17 @@ pub type Hmenu = isize;
 pub type Hhook = isize;
 pub type Handle = isize;
 pub type Hbitmap = isize;
-pub type Hdc = isize;
-pub type Hbrush = isize;
-pub type Hpen = isize;
-pub type Hfont = isize;
-pub type Hcursor = isize;
 pub type Wparam = usize;
 pub type Lparam = isize;
 pub type Lresult = isize;
 
 pub const WM_DESTROY: u32 = 0x0002;
-pub const WM_PAINT: u32 = 0x000F;
-pub const WM_CLOSE: u32 = 0x0010;
 pub const WM_QUERYENDSESSION: u32 = 0x0011;
-pub const WM_ERASEBKGND: u32 = 0x0014;
 pub const WM_ENDSESSION: u32 = 0x0016;
-pub const WM_SETCURSOR: u32 = 0x0020;
 pub const WM_KEYDOWN: u32 = 0x0100;
-pub const WM_KEYUP: u32 = 0x0101;
 pub const WM_SYSKEYDOWN: u32 = 0x0104;
-pub const WM_SYSKEYUP: u32 = 0x0105;
 pub const WM_COMMAND: u32 = 0x0111;
 pub const WM_TIMER: u32 = 0x0113;
-pub const WM_MOUSEMOVE: u32 = 0x0200;
-pub const WM_LBUTTONDOWN: u32 = 0x0201;
 pub const WM_LBUTTONUP: u32 = 0x0202;
 pub const WM_RBUTTONUP: u32 = 0x0205;
 pub const WM_MBUTTONDOWN: u32 = 0x0207;
@@ -50,6 +37,7 @@ pub const MOD_SHIFT: u32 = 0x0004;
 pub const MOD_WIN: u32 = 0x0008;
 pub const MOD_NOREPEAT: u32 = 0x4000;
 
+pub const WH_KEYBOARD_LL: i32 = 13;
 pub const WH_MOUSE_LL: i32 = 14;
 pub const HC_ACTION: i32 = 0;
 
@@ -58,7 +46,6 @@ pub const XBUTTON2: u16 = 0x0002;
 
 pub const VK_LBUTTON: i32 = 0x01;
 pub const VK_RBUTTON: i32 = 0x02;
-pub const VK_RETURN: i32 = 0x0D;
 pub const VK_SHIFT: i32 = 0x10;
 pub const VK_CONTROL: i32 = 0x11;
 pub const VK_MENU: i32 = 0x12;
@@ -66,52 +53,13 @@ pub const VK_ESCAPE: i32 = 0x1B;
 pub const VK_LWIN: i32 = 0x5B;
 pub const VK_RWIN: i32 = 0x5C;
 
-pub const WS_OVERLAPPED: u32 = 0x0000_0000;
-pub const WS_CAPTION: u32 = 0x00C0_0000;
-pub const WS_SYSMENU: u32 = 0x0008_0000;
-pub const WS_VISIBLE: u32 = 0x1000_0000;
-pub const WS_CLIPCHILDREN: u32 = 0x0200_0000;
-pub const CS_HREDRAW: u32 = 0x0002;
-pub const CS_VREDRAW: u32 = 0x0001;
-
 pub const GWL_EXSTYLE: i32 = -20;
-pub const WS_EX_DLGMODALFRAME: u32 = 0x0000_0001;
 pub const WS_EX_TOPMOST: isize = 0x0000_0008;
 pub const WS_EX_TRANSPARENT: isize = 0x0000_0020;
 pub const WS_EX_TOOLWINDOW: isize = 0x0000_0080;
 pub const WS_EX_APPWINDOW: isize = 0x0004_0000;
 pub const WS_EX_LAYERED: isize = 0x0008_0000;
 pub const WS_EX_NOACTIVATE: isize = 0x0800_0000;
-
-pub const SW_SHOW: i32 = 5;
-pub const SW_RESTORE: i32 = 9;
-pub const SM_CXSCREEN: i32 = 0;
-pub const SM_CYSCREEN: i32 = 1;
-pub const HTCLIENT: isize = 1;
-pub const IDC_ARROW: usize = 32512;
-pub const IDC_HAND: usize = 32649;
-
-pub const PS_SOLID: i32 = 0;
-pub const TRANSPARENT_BK: i32 = 1;
-pub const SRCCOPY: u32 = 0x00CC_0020;
-pub const LOGPIXELSX: i32 = 88;
-pub const FW_NORMAL: i32 = 400;
-pub const FW_SEMIBOLD: i32 = 600;
-pub const DEFAULT_CHARSET: u32 = 1;
-pub const OUT_DEFAULT_PRECIS: u32 = 0;
-pub const CLIP_DEFAULT_PRECIS: u32 = 0;
-pub const CLEARTYPE_QUALITY: u32 = 5;
-pub const DEFAULT_PITCH: u32 = 0;
-pub const DT_LEFT: u32 = 0x0000;
-pub const DT_CENTER: u32 = 0x0001;
-pub const DT_VCENTER: u32 = 0x0004;
-pub const DT_SINGLELINE: u32 = 0x0020;
-pub const DT_END_ELLIPSIS: u32 = 0x8000;
-pub const DT_NOPREFIX: u32 = 0x0800;
-
-pub const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
-pub const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
-pub const DWMWCP_ROUND: u32 = 2;
 
 pub const LWA_ALPHA: u32 = 0x0000_0002;
 
@@ -125,6 +73,7 @@ pub const SWP_FRAMECHANGED: u32 = 0x0020;
 pub const GA_ROOT: u32 = 2;
 pub const GW_HWNDNEXT: u32 = 2;
 pub const GW_OWNER: u32 = 4;
+pub const SW_RESTORE: i32 = 9;
 
 pub const NIM_ADD: u32 = 0x0000_0000;
 pub const NIM_MODIFY: u32 = 0x0000_0001;
@@ -226,6 +175,15 @@ pub struct MsLlHookStruct {
 }
 
 #[repr(C)]
+pub struct KbdLlHookStruct {
+    pub vk_code: u32,
+    pub scan_code: u32,
+    pub flags: u32,
+    pub time: u32,
+    pub dw_extra_info: usize,
+}
+
+#[repr(C)]
 pub struct NotifyIconDataW {
     pub cb_size: u32,
     pub hwnd: Hwnd,
@@ -279,16 +237,6 @@ pub struct IconInfo {
     pub hbm_color: Hbitmap,
 }
 
-#[repr(C)]
-pub struct PaintStruct {
-    pub hdc: Hdc,
-    pub f_erase: i32,
-    pub rc_paint: Rect,
-    pub f_restore: i32,
-    pub f_inc_update: i32,
-    pub rgb_reserved: [u8; 32],
-}
-
 #[link(name = "user32")]
 unsafe extern "system" {
     pub fn RegisterClassExW(wc: *const WndClassExW) -> u16;
@@ -318,31 +266,6 @@ unsafe extern "system" {
     pub fn KillTimer(hwnd: Hwnd, id: usize) -> i32;
     pub fn RegisterHotKey(hwnd: Hwnd, id: i32, fs_modifiers: u32, vk: u32) -> i32;
     pub fn UnregisterHotKey(hwnd: Hwnd, id: i32) -> i32;
-
-    pub fn BeginPaint(hwnd: Hwnd, lp_paint: *mut PaintStruct) -> Hdc;
-    pub fn EndPaint(hwnd: Hwnd, lp_paint: *const PaintStruct) -> i32;
-    pub fn GetDC(hwnd: Hwnd) -> Hdc;
-    pub fn ReleaseDC(hwnd: Hwnd, hdc: Hdc) -> i32;
-    pub fn FillRect(hdc: Hdc, lprc: *const Rect, hbr: Hbrush) -> i32;
-    pub fn DrawTextW(
-        hdc: Hdc,
-        lpch_text: *const u16,
-        cch_text: i32,
-        lprc: *mut Rect,
-        format: u32,
-    ) -> i32;
-    pub fn InvalidateRect(hwnd: Hwnd, lp_rect: *const Rect, b_erase: i32) -> i32;
-    pub fn GetClientRect(hwnd: Hwnd, lp_rect: *mut Rect) -> i32;
-    pub fn AdjustWindowRectEx(
-        lp_rect: *mut Rect,
-        dw_style: u32,
-        b_menu: i32,
-        dw_ex_style: u32,
-    ) -> i32;
-    pub fn SetFocus(hwnd: Hwnd) -> Hwnd;
-    pub fn GetSystemMetrics(n_index: i32) -> i32;
-    pub fn LoadCursorW(h_instance: Hinstance, lp_cursor_name: *const u16) -> Hcursor;
-    pub fn SetCursor(h_cursor: Hcursor) -> Hcursor;
 
     pub fn SetWindowsHookExW(id_hook: i32, lpfn: HookProc, hmod: Hinstance, thread_id: u32) -> Hhook;
     pub fn UnhookWindowsHookEx(hhk: Hhook) -> i32;
@@ -443,51 +366,6 @@ unsafe extern "system" {
         n_bit_count: u32,
         lp_bits: *const core::ffi::c_void,
     ) -> Hbitmap;
-    pub fn CreateCompatibleDC(hdc: Hdc) -> Hdc;
-    pub fn DeleteDC(hdc: Hdc) -> i32;
-    pub fn CreateCompatibleBitmap(hdc: Hdc, cx: i32, cy: i32) -> Hbitmap;
-    pub fn SelectObject(hdc: Hdc, h: isize) -> isize;
-    pub fn BitBlt(
-        hdc: Hdc,
-        x: i32,
-        y: i32,
-        cx: i32,
-        cy: i32,
-        hdc_src: Hdc,
-        x1: i32,
-        y1: i32,
-        rop: u32,
-    ) -> i32;
-    pub fn CreateSolidBrush(color: u32) -> Hbrush;
-    pub fn CreatePen(i_style: i32, c_width: i32, color: u32) -> Hpen;
-    pub fn RoundRect(
-        hdc: Hdc,
-        left: i32,
-        top: i32,
-        right: i32,
-        bottom: i32,
-        width: i32,
-        height: i32,
-    ) -> i32;
-    pub fn SetBkMode(hdc: Hdc, mode: i32) -> i32;
-    pub fn SetTextColor(hdc: Hdc, color: u32) -> u32;
-    pub fn CreateFontW(
-        c_height: i32,
-        c_width: i32,
-        c_escapement: i32,
-        c_orientation: i32,
-        c_weight: i32,
-        b_italic: u32,
-        b_underline: u32,
-        b_strike_out: u32,
-        i_char_set: u32,
-        i_out_precision: u32,
-        i_clip_precision: u32,
-        i_quality: u32,
-        i_pitch_and_family: u32,
-        psz_face_name: *const u16,
-    ) -> Hfont;
-    pub fn GetDeviceCaps(hdc: Hdc, index: i32) -> i32;
     pub fn DeleteObject(ho: isize) -> i32;
 }
 
@@ -795,135 +673,4 @@ pub fn set_autostart_enabled(enable: bool) -> bool {
     // SAFETY: hkey was opened above.
     unsafe { RegCloseKey(hkey) };
     ok
-}
-
-pub const fn rgb(r: u8, g: u8, b: u8) -> u32 {
-    (r as u32) | ((g as u32) << 8) | ((b as u32) << 16)
-}
-
-/// 启用 Per-Monitor V2 DPI 感知，确保弹窗在高分屏下文字与圆角清晰锐利。
-pub fn enable_dpi_awareness() {
-    type SetProcessDpiAwarenessContextFn = unsafe extern "system" fn(isize) -> i32;
-    let dll = to_wide("user32.dll");
-    // SAFETY: user32.dll is already loaded in every Win32 GUI process.
-    let hmod = unsafe { LoadLibraryW(dll.as_ptr()) };
-    if hmod == 0 {
-        return;
-    }
-    // SAFETY: Querying optional Win10 1703+ API by NUL-terminated ASCII name.
-    let proc = unsafe { GetProcAddress(hmod, c"SetProcessDpiAwarenessContext".as_ptr().cast()) };
-    if proc != 0 {
-        // SAFETY: Valid function pointer matching SetProcessDpiAwarenessContext ABI; -4 is DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2.
-        let func: SetProcessDpiAwarenessContextFn = unsafe { core::mem::transmute(proc) };
-        unsafe { func(-4) };
-    }
-}
-
-/// 读取当前窗口（或屏幕）DPI，默认回退 96。
-pub fn get_window_dpi(hwnd: Hwnd) -> u32 {
-    type GetDpiForWindowFn = unsafe extern "system" fn(Hwnd) -> u32;
-    static DPI_FN: std::sync::OnceLock<Option<GetDpiForWindowFn>> = std::sync::OnceLock::new();
-    let func = *DPI_FN.get_or_init(|| {
-        let dll = to_wide("user32.dll");
-        // SAFETY: user32.dll is loaded.
-        let hmod = unsafe { LoadLibraryW(dll.as_ptr()) };
-        if hmod == 0 {
-            return None;
-        }
-        // SAFETY: Querying GetDpiForWindow.
-        let proc = unsafe { GetProcAddress(hmod, c"GetDpiForWindow".as_ptr().cast()) };
-        if proc == 0 {
-            return None;
-        }
-        // SAFETY: Matches GetDpiForWindow ABI.
-        Some(unsafe { core::mem::transmute::<isize, GetDpiForWindowFn>(proc) })
-    });
-    if let Some(f) = func {
-        // SAFETY: hwnd is a valid window or 0.
-        let dpi = unsafe { f(hwnd) };
-        if dpi >= 96 {
-            return dpi;
-        }
-    }
-    // SAFETY: GetDC(0) returns screen DC; released immediately.
-    unsafe {
-        let hdc = GetDC(0);
-        if hdc == 0 {
-            return 96;
-        }
-        let dpi = GetDeviceCaps(hdc, LOGPIXELSX);
-        ReleaseDC(0, hdc);
-        u32::try_from(dpi).unwrap_or(96).max(96)
-    }
-}
-
-/// 为弹窗套用 Windows 11 原生圆角与深色/浅色标题栏。
-pub fn apply_dialog_dwm_style(hwnd: Hwnd, dark: bool) {
-    type DwmSetWindowAttributeFn =
-        unsafe extern "system" fn(Hwnd, u32, *const core::ffi::c_void, u32) -> i32;
-    static DWM_SET_FN: std::sync::OnceLock<Option<DwmSetWindowAttributeFn>> =
-        std::sync::OnceLock::new();
-    let func = *DWM_SET_FN.get_or_init(|| {
-        let dll = to_wide("dwmapi.dll");
-        // SAFETY: Loading system dwmapi.dll.
-        let hmod = unsafe { LoadLibraryW(dll.as_ptr()) };
-        if hmod == 0 {
-            return None;
-        }
-        // SAFETY: Querying DwmSetWindowAttribute.
-        let proc = unsafe { GetProcAddress(hmod, c"DwmSetWindowAttribute".as_ptr().cast()) };
-        if proc == 0 {
-            return None;
-        }
-        // SAFETY: Matches DwmSetWindowAttribute ABI.
-        Some(unsafe { core::mem::transmute::<isize, DwmSetWindowAttributeFn>(proc) })
-    });
-
-    let Some(set_attr) = func else {
-        return;
-    };
-    let dark_val: u32 = u32::from(dark);
-    let corner_val: u32 = DWMWCP_ROUND;
-    // SAFETY: Passing valid pointers to u32 attributes for our live HWND.
-    unsafe {
-        let _ = set_attr(
-            hwnd,
-            DWMWA_USE_IMMERSIVE_DARK_MODE,
-            (&raw const dark_val).cast(),
-            core::mem::size_of::<u32>() as u32,
-        );
-        let _ = set_attr(
-            hwnd,
-            DWMWA_WINDOW_CORNER_PREFERENCE,
-            (&raw const corner_val).cast(),
-            core::mem::size_of::<u32>() as u32,
-        );
-    }
-}
-
-/// 查询 Windows 当前应用是否使用深色主题。
-pub fn is_windows_dark_mode() -> bool {
-    let subkey = to_wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
-    let value = to_wide("AppsUseLightTheme");
-    let mut hkey: isize = 0;
-    // SAFETY: Querying HKCU theme preference key.
-    if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_READ, &mut hkey) } != 0 {
-        return false;
-    }
-    let mut data: u32 = 1;
-    let mut size: u32 = core::mem::size_of::<u32>() as u32;
-    // SAFETY: data is a valid 4-byte out-param.
-    let ok = unsafe {
-        RegQueryValueExW(
-            hkey,
-            value.as_ptr(),
-            ptr::null(),
-            ptr::null_mut(),
-            (&raw mut data).cast::<u8>(),
-            &mut size,
-        ) == 0
-    };
-    // SAFETY: hkey was opened above.
-    unsafe { RegCloseKey(hkey) };
-    ok && data == 0
 }

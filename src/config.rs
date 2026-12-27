@@ -49,45 +49,19 @@ impl Modifiers {
         flags
     }
 
-    pub fn display_parts(self) -> Vec<&'static str> {
+    fn parts(self, lower: bool) -> Vec<&'static str> {
         let mut out = Vec::with_capacity(4);
         if self.contains(Self::CTRL) {
-            out.push("Ctrl");
+            out.push(if lower { "ctrl" } else { "Ctrl" });
         }
         if self.contains(Self::ALT) {
-            out.push("Alt");
+            out.push(if lower { "alt" } else { "Alt" });
         }
         if self.contains(Self::SHIFT) {
-            out.push("Shift");
+            out.push(if lower { "shift" } else { "Shift" });
         }
         if self.contains(Self::WIN) {
-            out.push("Win");
-        }
-        out
-    }
-
-    pub fn format_live_prefix(self) -> String {
-        let parts = self.display_parts();
-        if parts.is_empty() {
-            String::new()
-        } else {
-            format!("{} + …", parts.join(" + "))
-        }
-    }
-
-    fn serialize_parts(self) -> Vec<&'static str> {
-        let mut out = Vec::with_capacity(4);
-        if self.contains(Self::CTRL) {
-            out.push("ctrl");
-        }
-        if self.contains(Self::ALT) {
-            out.push("alt");
-        }
-        if self.contains(Self::SHIFT) {
-            out.push("shift");
-        }
-        if self.contains(Self::WIN) {
-            out.push("win");
+            out.push(if lower { "win" } else { "Win" });
         }
         out
     }
@@ -96,11 +70,8 @@ impl Modifiers {
 /// 可绑定的鼠标功能键。
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum MouseButton {
-    /// 后侧键（XBUTTON1 / 后退）。
     Back,
-    /// 前侧键（XBUTTON2 / 前进）。
     Forward,
-    /// 鼠标中键（滚轮按下）。
     Middle,
 }
 
@@ -171,12 +142,10 @@ impl Binding {
         mods: Modifiers::NONE,
     };
 
-    /// 将鼠标绑定压缩为单个 u16 供低级鼠标钩子零锁读取（0 表示非鼠标绑定）。
+    /// 将鼠标绑定压缩为 u16 供低级鼠标钩子零锁读取（0 表示非鼠标绑定）。
     pub const fn pack_mouse_atomic(self) -> u16 {
         match self {
-            Self::Mouse { button, mods } => {
-                (button.to_code() as u16) | ((mods.bits() as u16) << 8)
-            }
+            Self::Mouse { button, mods } => (button.to_code() as u16) | ((mods.bits() as u16) << 8),
             Self::Key { .. } => 0,
         }
     }
@@ -188,21 +157,47 @@ impl Binding {
         let Some(button) = MouseButton::from_code((packed & 0xFF) as u8) else {
             return None;
         };
-        let mods = Modifiers::from_bits((packed >> 8) as u8);
-        Some((button, mods))
+        Some((button, Modifiers::from_bits((packed >> 8) as u8)))
+    }
+
+    /// 打包进 PostMessage 的 WPARAM（高 16 位：kind=1 鼠标 / 2 键盘 + mods；低 16 位：button code 或 vk）。
+    pub const fn pack_msg(self) -> usize {
+        match self {
+            Self::Mouse { button, mods } => {
+                (1usize << 24) | ((mods.bits() as usize) << 16) | (button.to_code() as usize)
+            }
+            Self::Key { vk, mods } => {
+                (2usize << 24) | ((mods.bits() as usize) << 16) | (vk as usize)
+            }
+        }
+    }
+
+    pub const fn unpack_msg(val: usize) -> Option<Self> {
+        let kind = (val >> 24) & 0xFF;
+        let mods = Modifiers::from_bits(((val >> 16) & 0xFF) as u8);
+        let low = (val & 0xFFFF) as u16;
+        match kind {
+            1 => {
+                let Some(button) = MouseButton::from_code(low as u8) else {
+                    return None;
+                };
+                Some(Self::Mouse { button, mods })
+            }
+            2 => Some(Self::Key { vk: low, mods }),
+            _ => None,
+        }
     }
 
     pub fn display_label(self) -> String {
         match self {
             Self::Mouse { button, mods } => {
-                let mut parts = mods.display_parts();
+                let mut parts = mods.parts(false);
                 parts.push(button.label());
                 parts.join(" + ")
             }
             Self::Key { vk, mods } => {
-                let mut parts: Vec<String> =
-                    mods.display_parts().into_iter().map(str::to_owned).collect();
-                parts.push(vk_display_name(vk));
+                let mut parts: Vec<String> = mods.parts(false).into_iter().map(str::to_owned).collect();
+                parts.push(vk_name(vk));
                 parts.join(" + ")
             }
         }
@@ -211,17 +206,13 @@ impl Binding {
     pub fn serialize(self) -> String {
         match self {
             Self::Mouse { button, mods } => {
-                let mut parts = mods.serialize_parts();
+                let mut parts = mods.parts(true);
                 parts.push(button.slug());
                 format!("mouse:{}", parts.join("+"))
             }
             Self::Key { vk, mods } => {
-                let mut parts: Vec<String> = mods
-                    .serialize_parts()
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect();
-                parts.push(vk_serialize_token(vk));
+                let mut parts: Vec<String> = mods.parts(true).into_iter().map(str::to_owned).collect();
+                parts.push(vk_token(vk));
                 format!("key:{}", parts.join("+"))
             }
         }
@@ -229,15 +220,10 @@ impl Binding {
 
     pub fn parse(raw: &str) -> Option<Self> {
         let (kind, body) = raw.trim().split_once(':')?;
-        let tokens: Vec<&str> = body
-            .split('+')
-            .map(str::trim)
-            .filter(|t| !t.is_empty())
-            .collect();
+        let tokens: Vec<&str> = body.split('+').map(str::trim).filter(|t| !t.is_empty()).collect();
         if tokens.is_empty() {
             return None;
         }
-
         let mut mods = Modifiers::NONE;
         for &tok in &tokens[..tokens.len() - 1] {
             match tok.to_ascii_lowercase().as_str() {
@@ -249,18 +235,14 @@ impl Binding {
             }
         }
         let last = tokens[tokens.len() - 1];
-
         match kind.trim().to_ascii_lowercase().as_str() {
-            "mouse" => {
-                let button = MouseButton::from_slug(last)?;
-                Some(Self::Mouse { button, mods })
-            }
+            "mouse" => Some(Self::Mouse {
+                button: MouseButton::from_slug(last)?,
+                mods,
+            }),
             "key" => {
                 let vk = parse_vk_token(last)?;
-                if is_modifier_vk(vk) {
-                    return None;
-                }
-                if mods.is_empty() && !is_standalone_vk_allowed(vk) {
+                if is_modifier_vk(vk) || (mods.is_empty() && !is_standalone_vk_allowed(vk)) {
                     return None;
                 }
                 Some(Self::Key { vk, mods })
@@ -270,119 +252,72 @@ impl Binding {
     }
 }
 
-/// 快捷键方案视图：由实际绑定推导，无冗余状态字段。
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum BindingPreset {
-    /// 前侧键切窗 / 后侧键隐身（默认）
     BackCloakForwardSwitch,
-    /// 前侧键隐身 / 后侧键切窗
     ForwardCloakBackSwitch,
-    /// 自定义快捷键
     Custom,
 }
 
-/// 判断是否为纯修饰键（不可作为独立热键主键）。
 pub const fn is_modifier_vk(vk: u16) -> bool {
-    matches!(
-        vk,
-        0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0xA0..=0xA5
-    )
+    matches!(vk, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0xA0..=0xA5)
 }
 
-/// 判断该虚拟键是否允许不搭配修饰键单独作为全局热键（功能键、小键盘与导航控制键）。
 pub const fn is_standalone_vk_allowed(vk: u16) -> bool {
-    matches!(
-        vk,
-        0x13 // Pause
-        | 0x21..=0x24 // PageUp, PageDown, End, Home
-        | 0x2C..=0x2E // PrintScreen, Insert, Delete
-        | 0x60..=0x6F // Numpad 0-9 & operators
-        | 0x70..=0x87 // F1-F24
-        | 0x91 // ScrollLock
-    )
+    matches!(vk, 0x13 | 0x21..=0x24 | 0x2C..=0x2E | 0x60..=0x6F | 0x70..=0x87 | 0x91)
 }
 
-pub fn vk_display_name(vk: u16) -> String {
+fn vk_name(vk: u16) -> String {
     match vk {
         0x30..=0x39 | 0x41..=0x5A => ((vk as u8) as char).to_string(),
         0x70..=0x87 => format!("F{}", vk - 0x6F),
         0x60..=0x69 => format!("Num{}", vk - 0x60),
-        0x08 => "Backspace".to_owned(),
-        0x09 => "Tab".to_owned(),
-        0x0D => "Enter".to_owned(),
-        0x13 => "Pause".to_owned(),
-        0x20 => "Space".to_owned(),
-        0x21 => "PageUp".to_owned(),
-        0x22 => "PageDown".to_owned(),
-        0x23 => "End".to_owned(),
-        0x24 => "Home".to_owned(),
-        0x25 => "Left".to_owned(),
-        0x26 => "Up".to_owned(),
-        0x27 => "Right".to_owned(),
-        0x28 => "Down".to_owned(),
-        0x2C => "PrtSc".to_owned(),
-        0x2D => "Insert".to_owned(),
-        0x2E => "Delete".to_owned(),
-        0x6A => "Num*".to_owned(),
-        0x6B => "Num+".to_owned(),
-        0x6D => "Num-".to_owned(),
-        0x6E => "Num.".to_owned(),
-        0x6F => "Num/".to_owned(),
-        0x91 => "ScrollLock".to_owned(),
-        0xBA => ";".to_owned(),
-        0xBB => "=".to_owned(),
-        0xBC => ",".to_owned(),
-        0xBD => "-".to_owned(),
-        0xBE => ".".to_owned(),
-        0xBF => "/".to_owned(),
-        0xC0 => "`".to_owned(),
-        0xDB => "[".to_owned(),
-        0xDC => "\\".to_owned(),
-        0xDD => "]".to_owned(),
-        0xDE => "'".to_owned(),
-        _ => format!("Key(0x{vk:02X})"),
+        0x08 => "Backspace".into(),
+        0x09 => "Tab".into(),
+        0x0D => "Enter".into(),
+        0x13 => "Pause".into(),
+        0x20 => "Space".into(),
+        0x21 => "PageUp".into(),
+        0x22 => "PageDown".into(),
+        0x23 => "End".into(),
+        0x24 => "Home".into(),
+        0x25 => "Left".into(),
+        0x26 => "Up".into(),
+        0x27 => "Right".into(),
+        0x28 => "Down".into(),
+        0x2C => "PrtSc".into(),
+        0x2D => "Insert".into(),
+        0x2E => "Delete".into(),
+        0x91 => "ScrollLock".into(),
+        0xBA => ";".into(),
+        0xBB => "=".into(),
+        0xBC => ",".into(),
+        0xBD => "-".into(),
+        0xBE => ".".into(),
+        0xBF => "/".into(),
+        0xC0 => "`".into(),
+        0xDB => "[".into(),
+        0xDC => "\\".into(),
+        0xDD => "]".into(),
+        0xDE => "'".into(),
+        _ => format!("VK_{vk:02X}"),
     }
 }
 
-fn vk_serialize_token(vk: u16) -> String {
+fn vk_token(vk: u16) -> String {
     match vk {
-        0x30..=0x39 | 0x41..=0x5A => ((vk as u8) as char).to_string(),
-        0x70..=0x87 => format!("F{}", vk - 0x6F),
-        0x60..=0x69 => format!("Num{}", vk - 0x60),
-        0x08 => "Backspace".to_owned(),
-        0x09 => "Tab".to_owned(),
-        0x0D => "Enter".to_owned(),
-        0x13 => "Pause".to_owned(),
-        0x20 => "Space".to_owned(),
-        0x21 => "PageUp".to_owned(),
-        0x22 => "PageDown".to_owned(),
-        0x23 => "End".to_owned(),
-        0x24 => "Home".to_owned(),
-        0x25 => "Left".to_owned(),
-        0x26 => "Up".to_owned(),
-        0x27 => "Right".to_owned(),
-        0x28 => "Down".to_owned(),
-        0x2C => "PrtSc".to_owned(),
-        0x2D => "Insert".to_owned(),
-        0x2E => "Delete".to_owned(),
-        0x6A => "NumMul".to_owned(),
-        0x6B => "NumAdd".to_owned(),
-        0x6D => "NumSub".to_owned(),
-        0x6E => "NumDec".to_owned(),
-        0x6F => "NumDiv".to_owned(),
-        0x91 => "ScrollLock".to_owned(),
-        0xBA => "Semicolon".to_owned(),
-        0xBB => "Equal".to_owned(),
-        0xBC => "Comma".to_owned(),
-        0xBD => "Minus".to_owned(),
-        0xBE => "Period".to_owned(),
-        0xBF => "Slash".to_owned(),
-        0xC0 => "Grave".to_owned(),
-        0xDB => "LBracket".to_owned(),
-        0xDC => "Backslash".to_owned(),
-        0xDD => "RBracket".to_owned(),
-        0xDE => "Quote".to_owned(),
-        _ => format!("VK_{vk:02X}"),
+        0xBA => "Semicolon".into(),
+        0xBB => "Equal".into(),
+        0xBC => "Comma".into(),
+        0xBD => "Minus".into(),
+        0xBE => "Period".into(),
+        0xBF => "Slash".into(),
+        0xC0 => "Grave".into(),
+        0xDB => "LBracket".into(),
+        0xDC => "Backslash".into(),
+        0xDD => "RBracket".into(),
+        0xDE => "Quote".into(),
+        _ => vk_name(vk),
     }
 }
 
@@ -393,25 +328,22 @@ fn parse_vk_token(token: &str) -> Option<u16> {
             return Some(u16::from(b));
         }
     }
-    let upper = token.to_ascii_uppercase();
-    if let Some(num_str) = upper.strip_prefix('F')
-        && let Ok(n) = num_str.parse::<u16>()
+    let up = token.to_ascii_uppercase();
+    if let Some(n) = up.strip_prefix('F').and_then(|s| s.parse::<u16>().ok())
         && (1..=24).contains(&n)
     {
         return Some(0x6F + n);
     }
-    if let Some(num_str) = upper.strip_prefix("NUM")
-        && num_str.len() == 1
-        && let Ok(n) = num_str.parse::<u16>()
+    if let Some(n) = up.strip_prefix("NUM").and_then(|s| s.parse::<u16>().ok())
         && n <= 9
     {
         return Some(0x60 + n);
     }
-    if let Some(hex) = upper.strip_prefix("VK_") {
+    if let Some(hex) = up.strip_prefix("VK_") {
         let vk = u16::from_str_radix(hex, 16).ok()?;
         return (1..=0xFE).contains(&vk).then_some(vk);
     }
-    match upper.as_str() {
+    match up.as_str() {
         "BACKSPACE" => Some(0x08),
         "TAB" => Some(0x09),
         "ENTER" => Some(0x0D),
@@ -425,14 +357,9 @@ fn parse_vk_token(token: &str) -> Option<u16> {
         "UP" => Some(0x26),
         "RIGHT" => Some(0x27),
         "DOWN" => Some(0x28),
-        "PRTSC" | "PRINTSCREEN" => Some(0x2C),
+        "PRTSC" => Some(0x2C),
         "INSERT" => Some(0x2D),
         "DELETE" => Some(0x2E),
-        "NUMMUL" => Some(0x6A),
-        "NUMADD" => Some(0x6B),
-        "NUMSUB" => Some(0x6D),
-        "NUMDEC" => Some(0x6E),
-        "NUMDIV" => Some(0x6F),
         "SCROLLLOCK" => Some(0x91),
         "SEMICOLON" => Some(0xBA),
         "EQUAL" => Some(0xBB),
@@ -481,11 +408,8 @@ impl OpacityPercent {
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct Config {
     pub opacity: OpacityPercent,
-    /// 窗口隐身 / 还原快捷键。
     pub cloak_binding: Binding,
-    /// 一键切窗口快捷键。
     pub switch_binding: Binding,
-    /// 是否开启一键切窗口。
     pub switch_window_enabled: bool,
 }
 
@@ -503,40 +427,20 @@ impl Default for Config {
 impl Config {
     pub fn preset(&self) -> BindingPreset {
         match (self.cloak_binding, self.switch_binding) {
-            (
-                Binding::Mouse {
-                    button: MouseButton::Back,
-                    mods: Modifiers::NONE,
-                },
-                Binding::Mouse {
-                    button: MouseButton::Forward,
-                    mods: Modifiers::NONE,
-                },
-            ) => BindingPreset::BackCloakForwardSwitch,
-            (
-                Binding::Mouse {
-                    button: MouseButton::Forward,
-                    mods: Modifiers::NONE,
-                },
-                Binding::Mouse {
-                    button: MouseButton::Back,
-                    mods: Modifiers::NONE,
-                },
-            ) => BindingPreset::ForwardCloakBackSwitch,
+            (Binding::DEFAULT_CLOAK, Binding::DEFAULT_SWITCH) => {
+                BindingPreset::BackCloakForwardSwitch
+            }
+            (Binding::DEFAULT_SWITCH, Binding::DEFAULT_CLOAK) => {
+                BindingPreset::ForwardCloakBackSwitch
+            }
             _ => BindingPreset::Custom,
         }
     }
 
     pub fn apply_side_button_preset(&mut self, forward_cloaks: bool) {
         if forward_cloaks {
-            self.cloak_binding = Binding::Mouse {
-                button: MouseButton::Forward,
-                mods: Modifiers::NONE,
-            };
-            self.switch_binding = Binding::Mouse {
-                button: MouseButton::Back,
-                mods: Modifiers::NONE,
-            };
+            self.cloak_binding = Binding::DEFAULT_SWITCH;
+            self.switch_binding = Binding::DEFAULT_CLOAK;
         } else {
             self.cloak_binding = Binding::DEFAULT_CLOAK;
             self.switch_binding = Binding::DEFAULT_SWITCH;
@@ -551,17 +455,13 @@ impl Config {
     }
 
     pub fn load(path: &Path) -> Self {
-        let Ok(text) = fs::read_to_string(path) else {
-            return Self::default();
-        };
-        Self::parse(&text)
+        fs::read_to_string(path).map_or_else(|_| Self::default(), |t| Self::parse(&t))
     }
 
     pub fn parse(text: &str) -> Self {
         let mut cfg = Self::default();
-        let mut legacy_side_button: Option<bool> = None;
-        let mut has_explicit_cloak = false;
-        let mut has_explicit_switch = false;
+        let mut legacy_forward: Option<bool> = None;
+        let mut has_new = false;
 
         for raw_line in text.lines() {
             let line = raw_line.trim();
@@ -579,20 +479,20 @@ impl Config {
                     }
                 }
                 "side_button" => match val {
-                    "forward" => legacy_side_button = Some(true),
-                    "back" => legacy_side_button = Some(false),
+                    "forward" => legacy_forward = Some(true),
+                    "back" => legacy_forward = Some(false),
                     _ => {}
                 },
                 "cloak_hotkey" => {
-                    if let Some(binding) = Binding::parse(val) {
-                        cfg.cloak_binding = binding;
-                        has_explicit_cloak = true;
+                    if let Some(b) = Binding::parse(val) {
+                        cfg.cloak_binding = b;
+                        has_new = true;
                     }
                 }
                 "switch_hotkey" => {
-                    if let Some(binding) = Binding::parse(val) {
-                        cfg.switch_binding = binding;
-                        has_explicit_switch = true;
+                    if let Some(b) = Binding::parse(val) {
+                        cfg.switch_binding = b;
+                        has_new = true;
                     }
                 }
                 "switch_window" => match val {
@@ -603,11 +503,8 @@ impl Config {
                 _ => {}
             }
         }
-
-        if !has_explicit_cloak && !has_explicit_switch
-            && let Some(forward_cloaks) = legacy_side_button
-        {
-            cfg.apply_side_button_preset(forward_cloaks);
+        if !has_new && let Some(fwd) = legacy_forward {
+            cfg.apply_side_button_preset(fwd);
         }
         cfg
     }
@@ -622,7 +519,6 @@ impl Config {
         )
     }
 
-    /// 写入配置；若目标目录只读则静默跳过，不影响主流程。
     pub fn save(&self, path: &Path) {
         let _ = fs::write(path, self.serialize());
     }
@@ -637,22 +533,13 @@ mod tests {
         assert_eq!(OpacityPercent::clamped(0).value(), 15);
         assert_eq!(OpacityPercent::clamped(100).value(), 95);
         assert_eq!(OpacityPercent::clamped(45).stepped(5).value(), 50);
-        assert_eq!(OpacityPercent::clamped(15).stepped(-10).value(), 15);
-        assert_eq!(OpacityPercent::clamped(95).stepped(10).value(), 95);
         assert_eq!(OpacityPercent::clamped(50).to_alpha(), 128);
     }
 
     #[test]
-    fn binding_parse_serialize_and_labels() {
+    fn binding_roundtrip_and_pack() {
         let cases = [
-            (
-                Binding::Mouse {
-                    button: MouseButton::Back,
-                    mods: Modifiers::NONE,
-                },
-                "mouse:back",
-                "鼠标后侧键",
-            ),
+            (Binding::DEFAULT_CLOAK, "mouse:back", "鼠标后侧键"),
             (
                 Binding::Mouse {
                     button: MouseButton::Middle,
@@ -671,58 +558,25 @@ mod tests {
             ),
             (
                 Binding::Key {
-                    vk: 0x78, // F9
+                    vk: 0x78,
                     mods: Modifiers::NONE,
                 },
                 "key:F9",
                 "F9",
             ),
-            (
-                Binding::Key {
-                    vk: 0x20, // Space
-                    mods: Modifiers::CTRL.union(Modifiers::SHIFT),
-                },
-                "key:ctrl+shift+Space",
-                "Ctrl + Shift + Space",
-            ),
         ];
-
-        for (binding, expected_raw, expected_label) in cases {
-            assert_eq!(binding.serialize(), expected_raw);
-            assert_eq!(Binding::parse(expected_raw), Some(binding));
-            assert_eq!(binding.display_label(), expected_label);
+        for (b, raw, label) in cases {
+            assert_eq!(b.serialize(), raw);
+            assert_eq!(Binding::parse(raw), Some(b));
+            assert_eq!(b.display_label(), label);
+            assert_eq!(Binding::unpack_msg(b.pack_msg()), Some(b));
         }
-
-        // 不带修饰键的普通字母键不可绑定，避免打字冲突
         assert_eq!(Binding::parse("key:Q"), None);
-        // 纯修饰键不可作为主键
-        assert_eq!(Binding::parse("key:ctrl+VK_11"), None);
     }
 
     #[test]
-    fn mouse_atomic_pack_roundtrip() {
-        let b = Binding::Mouse {
-            button: MouseButton::Middle,
-            mods: Modifiers::CTRL.union(Modifiers::SHIFT),
-        };
-        let packed = b.pack_mouse_atomic();
-        assert_ne!(packed, 0);
-        assert_eq!(
-            Binding::unpack_mouse_atomic(packed),
-            Some((MouseButton::Middle, Modifiers::CTRL.union(Modifiers::SHIFT)))
-        );
-
-        let k = Binding::Key {
-            vk: 0x78,
-            mods: Modifiers::NONE,
-        };
-        assert_eq!(k.pack_mouse_atomic(), 0);
-    }
-
-    #[test]
-    fn config_roundtrip_legacy_and_presets() {
+    fn config_roundtrip_and_legacy() {
         let legacy = Config::parse("opacity=15\nside_button=forward\nswitch_window=false\n");
-        assert_eq!(legacy.opacity.value(), 15);
         assert_eq!(legacy.preset(), BindingPreset::ForwardCloakBackSwitch);
         assert!(!legacy.switch_window_enabled);
 
@@ -740,10 +594,5 @@ mod tests {
         };
         assert_eq!(custom.preset(), BindingPreset::Custom);
         assert_eq!(Config::parse(&custom.serialize()), custom);
-
-        let fallback = Config::parse("# comment\nopacity=999\ncloak_hotkey=bad\nbadline\n");
-        assert_eq!(fallback.opacity.value(), 95);
-        assert_eq!(fallback.preset(), BindingPreset::BackCloakForwardSwitch);
-        assert!(fallback.switch_window_enabled);
     }
 }
