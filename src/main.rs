@@ -2,6 +2,7 @@
 
 mod cloak;
 mod config;
+mod hotkey_dialog;
 mod icon;
 mod win32;
 
@@ -9,25 +10,25 @@ use std::cell::RefCell;
 use std::mem::size_of;
 use std::path::PathBuf;
 use std::ptr;
-use std::sync::atomic::{AtomicIsize, AtomicU16, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU8, AtomicU16, AtomicU32, Ordering};
 
 use cloak::{CloakManager, CloakState, ToggleOutcome, emergency_restore, is_cloaked_atomic};
-use config::{Config, OpacityPercent, SideButton};
+use config::{Binding, BindingPreset, Config, Modifiers, MouseButton, OpacityPercent};
 use icon::create_tray_icon;
 use win32::{
     AppendMenuW, CallNextHookEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
     DestroyWindow, DispatchMessageW, GetAsyncKeyState, GetCursorPos, GetMessageW, GetModuleHandleW,
     HC_ACTION, Hhook, Hwnd, KillTimer, Lparam, Lresult, MF_CHECKED, MF_GRAYED, MF_POPUP,
-    MF_SEPARATOR, MF_STRING, MsLlHookStruct, Msg, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP,
-    NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY, NotifyIconDataW, OwnedIcon, Point, PostMessageW,
-    PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SetForegroundWindow, SetTimer,
-    SetWindowsHookExW,
-    Shell_NotifyIconW, SingleInstanceGuard, TPM_BOTTOMALIGN, TPM_RIGHTBUTTON, TrackPopupMenu,
-    TranslateMessage, UnhookWindowsHookEx, VK_CONTROL, VK_LBUTTON, VK_LWIN, VK_MENU, VK_RBUTTON,
-    VK_RWIN, VK_SHIFT, WH_MOUSE_LL, WM_APP, WM_COMMAND, WM_DESTROY, WM_ENDSESSION, WM_LBUTTONUP,
-    WM_MOUSEWHEEL, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_TIMER, WM_XBUTTONDOWN, WM_XBUTTONUP,
-    WndClassExW, Wparam, XBUTTON1, XBUTTON2, copy_wide_into, is_autostart_enabled,
-    set_autostart_enabled, to_wide,
+    MF_SEPARATOR, MF_STRING, MOD_NOREPEAT, MsLlHookStruct, Msg, NIF_ICON, NIF_INFO, NIF_MESSAGE,
+    NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY, NotifyIconDataW, OwnedIcon, Point,
+    PostMessageW, PostQuitMessage, RegisterClassExW, RegisterHotKey, RegisterWindowMessageW,
+    SetForegroundWindow, SetTimer, SetWindowsHookExW, Shell_NotifyIconW, SingleInstanceGuard,
+    TPM_BOTTOMALIGN, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, UnhookWindowsHookEx,
+    UnregisterHotKey, VK_CONTROL, VK_LBUTTON, VK_LWIN, VK_MENU, VK_RBUTTON, VK_RWIN, VK_SHIFT,
+    WH_MOUSE_LL, WM_APP, WM_COMMAND, WM_DESTROY, WM_ENDSESSION, WM_HOTKEY, WM_LBUTTONUP,
+    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEWHEEL, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_TIMER,
+    WM_XBUTTONDOWN, WM_XBUTTONUP, WndClassExW, Wparam, XBUTTON1, XBUTTON2, copy_wide_into,
+    enable_dpi_awareness, is_autostart_enabled, set_autostart_enabled, to_wide,
 };
 
 const WM_APP_TRAY: u32 = WM_APP + 1;
@@ -41,6 +42,9 @@ const WATCHDOG_INTERVAL_MS: u32 = 500;
 const ANIM_TIMER_ID: usize = 2;
 const ANIM_INTERVAL_MS: u32 = 16;
 
+const HOTKEY_ID_CLOAK: i32 = 1;
+const HOTKEY_ID_SWITCH: i32 = 2;
+
 const CMD_RESTORE: usize = 1001;
 const CMD_OPACITY_30: usize = 1101;
 const CMD_OPACITY_45: usize = 1102;
@@ -48,18 +52,19 @@ const CMD_OPACITY_60: usize = 1103;
 const CMD_OPACITY_75: usize = 1104;
 const CMD_BTN_FORWARD: usize = 1201;
 const CMD_BTN_BACK: usize = 1202;
+const CMD_CUSTOM_HOTKEY: usize = 1203;
 const CMD_TOGGLE_SWITCH: usize = 1250;
 const CMD_AUTOSTART: usize = 1301;
 const CMD_EXIT: usize = 1999;
 
 const SIDE_DEBOUNCE_MS: u32 = 60;
 
-/// 供低级鼠标钩子零锁访问的主窗口句柄、双侧键映射、配对吞噬标记与硬件防抖时间戳。
+/// 供低级鼠标钩子零锁访问的主窗口句柄、鼠标绑定（压缩 u16）、配对吞噬标记与硬件防抖时间戳。
 static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
-static CLOAK_XBUTTON: AtomicU16 = AtomicU16::new(XBUTTON1);
-static SWITCH_XBUTTON: AtomicU16 = AtomicU16::new(XBUTTON2);
-static SWALLOWED_XBUTTON: AtomicU16 = AtomicU16::new(0);
-static LAST_SIDE_TIME: AtomicU32 = AtomicU32::new(0);
+static CLOAK_MOUSE_PACKED: AtomicU16 = AtomicU16::new(Binding::DEFAULT_CLOAK.pack_mouse_atomic());
+static SWITCH_MOUSE_PACKED: AtomicU16 = AtomicU16::new(Binding::DEFAULT_SWITCH.pack_mouse_atomic());
+static SWALLOWED_MOUSE_CODE: AtomicU8 = AtomicU8::new(0);
+static LAST_MOUSE_TIME: AtomicU32 = AtomicU32::new(0);
 static TASKBAR_CREATED_MSG: AtomicU32 = AtomicU32::new(0);
 
 thread_local! {
@@ -81,7 +86,6 @@ impl App {
     fn new(hwnd: Hwnd) -> Option<Self> {
         let cfg_path = Config::default_path();
         let cfg = Config::load(&cfg_path);
-        sync_button_atomics(cfg);
 
         let icon_idle = create_tray_icon(false)?;
         let icon_cloaked = create_tray_icon(true)?;
@@ -97,6 +101,9 @@ impl App {
             anim_timer_active: false,
         };
         app.add_tray_icon();
+        if let Err(err) = app.sync_active_bindings() {
+            app.show_balloon("快捷键注册提醒", &err);
+        }
         Some(app)
     }
 
@@ -110,14 +117,12 @@ impl App {
     fn current_tooltip(&self) -> String {
         match self.cloak.state() {
             CloakState::Idle => {
+                let cloak_lbl = self.cfg.cloak_binding.display_label();
                 if self.cfg.switch_window_enabled {
-                    format!(
-                        "窗口隐身斗篷 · {}隐身 / {}切窗",
-                        self.cfg.side_button.label(),
-                        self.cfg.side_button.other().label()
-                    )
+                    let switch_lbl = self.cfg.switch_binding.display_label();
+                    format!("窗口隐身斗篷 · {cloak_lbl}隐身 / {switch_lbl}切窗")
                 } else {
-                    format!("窗口隐身斗篷 · 就绪（{}）", self.cfg.side_button.label())
+                    format!("窗口隐身斗篷 · 就绪（{cloak_lbl}）")
                 }
             }
             CloakState::Cloaked(win) => {
@@ -183,7 +188,81 @@ impl App {
         }
     }
 
+    fn unregister_all_hotkeys(&self) {
+        // SAFETY: UnregisterHotKey is safe even if the hotkey ID is not currently registered.
+        unsafe {
+            let _ = UnregisterHotKey(self.hwnd, HOTKEY_ID_CLOAK);
+            let _ = UnregisterHotKey(self.hwnd, HOTKEY_ID_SWITCH);
+        }
+    }
+
+    fn sync_active_bindings(&self) -> Result<(), String> {
+        self.register_bindings(
+            self.cfg.cloak_binding,
+            self.cfg.switch_binding,
+            self.cfg.switch_window_enabled,
+        )
+    }
+
+    fn register_bindings(
+        &self,
+        cloak_binding: Binding,
+        switch_binding: Binding,
+        switch_enabled: bool,
+    ) -> Result<(), String> {
+        self.unregister_all_hotkeys();
+
+        if let Binding::Key { vk, mods } = cloak_binding {
+            // SAFETY: Registering global keyboard hotkey on our live host window.
+            let ok = unsafe {
+                RegisterHotKey(
+                    self.hwnd,
+                    HOTKEY_ID_CLOAK,
+                    mods.to_win32_flags() | MOD_NOREPEAT,
+                    u32::from(vk),
+                ) != 0
+            };
+            if !ok {
+                return Err(format!(
+                    "「{}」已被其他程序占用，请换一个快捷键",
+                    cloak_binding.display_label()
+                ));
+            }
+        }
+
+        if switch_enabled && let Binding::Key { vk, mods } = switch_binding {
+            // SAFETY: Registering global keyboard hotkey on our live host window.
+            let ok = unsafe {
+                RegisterHotKey(
+                    self.hwnd,
+                    HOTKEY_ID_SWITCH,
+                    mods.to_win32_flags() | MOD_NOREPEAT,
+                    u32::from(vk),
+                ) != 0
+            };
+            if !ok {
+                // 回滚刚才注册的隐身热键，避免半生效状态
+                // SAFETY: Rolling back HOTKEY_ID_CLOAK on failure.
+                unsafe { let _ = UnregisterHotKey(self.hwnd, HOTKEY_ID_CLOAK); };
+                return Err(format!(
+                    "「{}」已被其他程序占用，请换一个快捷键",
+                    switch_binding.display_label()
+                ));
+            }
+        }
+
+        CLOAK_MOUSE_PACKED.store(cloak_binding.pack_mouse_atomic(), Ordering::Relaxed);
+        let switch_packed = if switch_enabled {
+            switch_binding.pack_mouse_atomic()
+        } else {
+            0
+        };
+        SWITCH_MOUSE_PACKED.store(switch_packed, Ordering::Relaxed);
+        Ok(())
+    }
+
     fn remove_tray_icon(&mut self) {
+        self.unregister_all_hotkeys();
         if self.timer_active {
             // SAFETY: hwnd is our live message window.
             unsafe { KillTimer(self.hwnd, WATCHDOG_TIMER_ID) };
@@ -272,11 +351,26 @@ impl App {
             CMD_OPACITY_45 => self.apply_opacity_preset(45),
             CMD_OPACITY_60 => self.apply_opacity_preset(60),
             CMD_OPACITY_75 => self.apply_opacity_preset(75),
-            CMD_BTN_FORWARD => self.set_side_button(SideButton::Forward),
-            CMD_BTN_BACK => self.set_side_button(SideButton::Back),
+            CMD_BTN_FORWARD => self.apply_side_preset(true),
+            CMD_BTN_BACK => self.apply_side_preset(false),
+            CMD_CUSTOM_HOTKEY => {
+                // 打开录入窗前先暂停全局键盘热键，防止录入时误触发
+                self.unregister_all_hotkeys();
+                hotkey_dialog::open_or_focus(
+                    self.cfg.cloak_binding,
+                    self.cfg.switch_binding,
+                    self.icon_idle.0,
+                    on_dialog_save,
+                    on_dialog_close,
+                );
+            }
             CMD_TOGGLE_SWITCH => {
                 self.cfg.switch_window_enabled = !self.cfg.switch_window_enabled;
-                sync_button_atomics(self.cfg);
+                if let Err(err) = self.sync_active_bindings() {
+                    self.cfg.switch_window_enabled = false;
+                    let _ = self.sync_active_bindings();
+                    self.show_balloon("无法启用切窗快捷键", &err);
+                }
                 self.cfg.save(&self.cfg_path);
                 self.refresh_tray();
             }
@@ -285,6 +379,7 @@ impl App {
                 let _ = set_autostart_enabled(next);
             }
             CMD_EXIT => {
+                hotkey_dialog::close_if_open();
                 let _ = self.cloak.restore_current(false);
                 self.remove_tray_icon();
                 // SAFETY: Closing our own hidden message window triggers WM_DESTROY -> PostQuitMessage.
@@ -302,9 +397,9 @@ impl App {
         self.refresh_tray();
     }
 
-    fn set_side_button(&mut self, btn: SideButton) {
-        self.cfg.side_button = btn;
-        sync_button_atomics(self.cfg);
+    fn apply_side_preset(&mut self, forward_cloaks: bool) {
+        self.cfg.apply_side_button_preset(forward_cloaks);
+        let _ = self.sync_active_bindings();
         self.cfg.save(&self.cfg_path);
         self.refresh_tray();
     }
@@ -317,8 +412,9 @@ impl App {
                 return;
             }
 
+            let cloak_lbl = self.cfg.cloak_binding.display_label();
             let header = match self.cloak.state() {
-                CloakState::Idle => format!("就绪 · 按{}隐身当前窗口", self.cfg.side_button.label()),
+                CloakState::Idle => format!("就绪 · 按 {cloak_lbl} 隐身当前窗口"),
                 CloakState::Cloaked(win) => {
                     format!("隐身中：{}（{}%）", win.title, win.opacity.value())
                 }
@@ -351,26 +447,46 @@ impl App {
                 AppendMenuW(menu, MF_POPUP, opacity_menu as usize, title.as_ptr());
             }
 
-            // 触发按键子菜单
+            // 触发快捷键子菜单
             let btn_menu = CreatePopupMenu();
             if btn_menu != 0 {
+                let preset = self.cfg.preset();
                 append_checked_item(
                     btn_menu,
                     CMD_BTN_BACK,
                     "前侧键切窗 / 后侧键隐身（默认）",
-                    self.cfg.side_button == SideButton::Back,
+                    preset == BindingPreset::BackCloakForwardSwitch,
                 );
                 append_checked_item(
                     btn_menu,
                     CMD_BTN_FORWARD,
                     "前侧键隐身 / 后侧键切窗",
-                    self.cfg.side_button == SideButton::Forward,
+                    preset == BindingPreset::ForwardCloakBackSwitch,
                 );
-                let title = to_wide("侧键分工");
+                AppendMenuW(btn_menu, MF_SEPARATOR, 0, ptr::null());
+                let custom_label = if preset == BindingPreset::Custom {
+                    format!(
+                        "自定义快捷键…（{} / {}）",
+                        self.cfg.cloak_binding.display_label(),
+                        self.cfg.switch_binding.display_label()
+                    )
+                } else {
+                    "自定义快捷键…".to_owned()
+                };
+                append_checked_item(
+                    btn_menu,
+                    CMD_CUSTOM_HOTKEY,
+                    &custom_label,
+                    preset == BindingPreset::Custom,
+                );
+                let title = to_wide("快捷键设置");
                 AppendMenuW(menu, MF_POPUP, btn_menu as usize, title.as_ptr());
             }
 
-            let switch_label = format!("{}：一键切窗口", self.cfg.side_button.other().label());
+            let switch_label = format!(
+                "{}：一键切窗口",
+                self.cfg.switch_binding.display_label()
+            );
             append_checked_item(
                 menu,
                 CMD_TOGGLE_SWITCH,
@@ -400,6 +516,34 @@ impl App {
     }
 }
 
+fn on_dialog_save(cloak_binding: Binding, switch_binding: Binding) -> Result<(), String> {
+    APP.with(|cell| {
+        let mut borrow = cell.borrow_mut();
+        let Some(app) = borrow.as_mut() else {
+            return Ok(());
+        };
+        app.register_bindings(
+            cloak_binding,
+            switch_binding,
+            app.cfg.switch_window_enabled,
+        )?;
+        app.cfg.cloak_binding = cloak_binding;
+        app.cfg.switch_binding = switch_binding;
+        app.cfg.save(&app.cfg_path);
+        app.refresh_tray();
+        Ok(())
+    })
+}
+
+fn on_dialog_close() {
+    APP.with(|cell| {
+        if let Some(app) = cell.borrow().as_ref() {
+            // 取消或保存关闭后，确保当前生效的快捷键处于注册状态
+            let _ = app.sync_active_bindings();
+        }
+    });
+}
+
 unsafe fn append_menu_item(menu: isize, flags: u32, id: usize, label: &str) {
     let wide = to_wide(label);
     // SAFETY: Caller provides a valid HMENU and wide is NUL-terminated UTF-16.
@@ -416,58 +560,74 @@ unsafe fn append_checked_item(menu: isize, id: usize, label: &str, checked: bool
     unsafe { append_menu_item(menu, flags, id, label) };
 }
 
-fn sync_button_atomics(cfg: Config) {
-    CLOAK_XBUTTON.store(cfg.side_button.as_xbutton(), Ordering::Relaxed);
-    let switch_code = if cfg.switch_window_enabled {
-        cfg.side_button.other().as_xbutton()
-    } else {
-        0
-    };
-    SWITCH_XBUTTON.store(switch_code, Ordering::Relaxed);
-}
-
 fn is_key_down(vk: i32) -> bool {
     // SAFETY: GetAsyncKeyState is fast and safe to query inside LL hook.
     (unsafe { GetAsyncKeyState(vk) } as u16 & 0x8000) != 0
 }
 
-/// 当用户正按着修饰键或正在拖拽鼠标左/右键时，不触发侧键功能，避免与软件快捷键或拖拽打架。
-fn has_busy_input_state() -> bool {
-    is_key_down(VK_LBUTTON)
-        || is_key_down(VK_RBUTTON)
-        || is_key_down(VK_CONTROL)
-        || is_key_down(VK_SHIFT)
-        || is_key_down(VK_MENU)
-        || is_key_down(VK_LWIN)
-        || is_key_down(VK_RWIN)
+fn current_modifiers_hook() -> Modifiers {
+    let mut mods = Modifiers::NONE;
+    if is_key_down(VK_CONTROL) {
+        mods = mods.union(Modifiers::CTRL);
+    }
+    if is_key_down(VK_MENU) {
+        mods = mods.union(Modifiers::ALT);
+    }
+    if is_key_down(VK_SHIFT) {
+        mods = mods.union(Modifiers::SHIFT);
+    }
+    if is_key_down(VK_LWIN) || is_key_down(VK_RWIN) {
+        mods = mods.union(Modifiers::WIN);
+    }
+    mods
+}
+
+fn is_mouse_dragging() -> bool {
+    is_key_down(VK_LBUTTON) || is_key_down(VK_RBUTTON)
+}
+
+fn match_mouse_binding(packed: u16, button: MouseButton, held_mods: Modifiers) -> bool {
+    let Some((target_btn, req_mods)) = Binding::unpack_mouse_atomic(packed) else {
+        return false;
+    };
+    target_btn == button && held_mods == req_mods
 }
 
 /// 低级鼠标钩子：只做极速判定与异步投递消息，绝不在回调内做任何窗口操作。
 unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: Wparam, lparam: Lparam) -> Lresult {
-    if code == HC_ACTION && lparam != 0 {
+    if code == HC_ACTION && lparam != 0 && !hotkey_dialog::is_dialog_open() {
         // SAFETY: For WH_MOUSE_LL with HC_ACTION, lparam points to a valid MSLLHOOKSTRUCT.
         let info = unsafe { &*(lparam as *const MsLlHookStruct) };
         let msg = wparam as u32;
         let hiword = ((info.mouse_data >> 16) & 0xFFFF) as u16;
-        let cloak_btn = CLOAK_XBUTTON.load(Ordering::Relaxed);
-        let switch_btn = SWITCH_XBUTTON.load(Ordering::Relaxed);
 
-        match msg {
-            WM_XBUTTONDOWN if hiword == cloak_btn || (switch_btn != 0 && hiword == switch_btn) => {
-                // 正在拖拽或按着修饰键时直接放行，避免与界面快捷键/框选操作打架
-                if has_busy_input_state() {
-                    // SAFETY: Passing unhandled event to next hook.
+        let down_button = match msg {
+            WM_XBUTTONDOWN if hiword == XBUTTON1 => Some(MouseButton::Back),
+            WM_XBUTTONDOWN if hiword == XBUTTON2 => Some(MouseButton::Forward),
+            WM_MBUTTONDOWN => Some(MouseButton::Middle),
+            _ => None,
+        };
+
+        if let Some(button) = down_button {
+            let held_mods = current_modifiers_hook();
+            let cloak_packed = CLOAK_MOUSE_PACKED.load(Ordering::Relaxed);
+            let switch_packed = SWITCH_MOUSE_PACKED.load(Ordering::Relaxed);
+            let is_cloak = match_mouse_binding(cloak_packed, button, held_mods);
+            let is_switch = !is_cloak && match_mouse_binding(switch_packed, button, held_mods);
+
+            if is_cloak || is_switch {
+                if is_mouse_dragging() {
+                    // SAFETY: Passing unhandled event to next hook while dragging.
                     return unsafe { CallNextHookEx(0, code, wparam, lparam) };
                 }
-                // 吞掉该侧键按下并记下配对松手标记，避免浏览器/应用触发原生前进或后退
-                SWALLOWED_XBUTTON.store(hiword, Ordering::Relaxed);
+                SWALLOWED_MOUSE_CODE.store(button.to_code(), Ordering::Relaxed);
 
                 // 60ms 微动硬件防抖：过滤物理开关抖动，不拖慢正常连按手感
-                let prev_time = LAST_SIDE_TIME.swap(info.time, Ordering::Relaxed);
+                let prev_time = LAST_MOUSE_TIME.swap(info.time, Ordering::Relaxed);
                 if info.time.wrapping_sub(prev_time) >= SIDE_DEBOUNCE_MS {
                     let hwnd = MAIN_HWND.load(Ordering::Relaxed);
                     if hwnd != 0 {
-                        let app_msg = if hiword == cloak_btn {
+                        let app_msg = if is_cloak {
                             WM_APP_TOGGLE
                         } else {
                             WM_APP_SWITCH
@@ -478,21 +638,29 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: Wparam, lparam: Lpa
                 }
                 return 1;
             }
-            WM_XBUTTONUP if hiword != 0 && SWALLOWED_XBUTTON.load(Ordering::Relaxed) == hiword => {
-                // 仅成对吞掉已被拦截按下的松手事件，确保不残留孤立按键状态
-                SWALLOWED_XBUTTON.store(0, Ordering::Relaxed);
-                return 1;
+        }
+
+        let up_button = match msg {
+            WM_XBUTTONUP if hiword == XBUTTON1 => Some(MouseButton::Back),
+            WM_XBUTTONUP if hiword == XBUTTON2 => Some(MouseButton::Forward),
+            WM_MBUTTONUP => Some(MouseButton::Middle),
+            _ => None,
+        };
+        if let Some(button) = up_button
+            && SWALLOWED_MOUSE_CODE.load(Ordering::Relaxed) == button.to_code()
+        {
+            SWALLOWED_MOUSE_CODE.store(0, Ordering::Relaxed);
+            return 1;
+        }
+
+        if msg == WM_MOUSEWHEEL && is_cloaked_atomic() && is_key_down(VK_MENU) {
+            let hwnd = MAIN_HWND.load(Ordering::Relaxed);
+            if hwnd != 0 {
+                let delta = hiword as i16;
+                // SAFETY: PostMessageW is asynchronous; passing signed wheel delta via wparam.
+                unsafe { PostMessageW(hwnd, WM_APP_WHEEL, delta as u16 as usize, 0) };
             }
-            WM_MOUSEWHEEL if is_cloaked_atomic() && is_key_down(VK_MENU) => {
-                let hwnd = MAIN_HWND.load(Ordering::Relaxed);
-                if hwnd != 0 {
-                    let delta = hiword as i16;
-                    // SAFETY: PostMessageW is asynchronous; passing signed wheel delta via wparam.
-                    unsafe { PostMessageW(hwnd, WM_APP_WHEEL, delta as u16 as usize, 0) };
-                }
-                return 1;
-            }
-            _ => {}
+            return 1;
         }
     }
     // SAFETY: Passing unhandled events to the next hook in chain.
@@ -527,6 +695,19 @@ unsafe extern "system" fn wnd_proc(
             APP.with(|cell| {
                 if let Some(app) = cell.borrow_mut().as_mut() {
                     app.handle_switch();
+                }
+            });
+            0
+        }
+        WM_HOTKEY => {
+            let id = wparam as i32;
+            APP.with(|cell| {
+                if let Some(app) = cell.borrow_mut().as_mut() {
+                    match id {
+                        HOTKEY_ID_CLOAK => app.handle_toggle(),
+                        HOTKEY_ID_SWITCH => app.handle_switch(),
+                        _ => {}
+                    }
                 }
             });
             0
@@ -646,6 +827,8 @@ fn main() {
     std::panic::set_hook(Box::new(|_| {
         emergency_restore();
     }));
+
+    enable_dpi_awareness();
 
     // 防多开：避免同时挂两个鼠标钩子互相打架
     let Some(_instance_guard) = SingleInstanceGuard::acquire("Local\\WindowCloak_SingleInstance_v1")
