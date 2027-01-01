@@ -1,4 +1,6 @@
 /target/
+/share/
+/scripts/
 /WindowCloak.exe
 /WindowCloak.old*
 /cloak.cfg

@@ -1,46 +1,40 @@
-# WindowCloak · 窗口隐身斗篷
+# WindowCloak
 
-> **零外部依赖 · ~295 KB 单文件 · 原生 Rust Win32 托盘小工具**  
-> 给任意窗口披上一层可调透明度的半透明纱幕并开启鼠标穿透，像屏幕前叠了张硫酸纸；再配一枚干净不误触的侧键切窗，照着参考图、公式或文档干活再也不用反复来回切窗口。
+Turn the focused window into a sheet of tracing paper.
 
-## 演示
+It stays on top, goes translucent, and lets clicks pass through to the window underneath. A second side button switches windows. One `WindowCloak.exe`, **295 KB**, offline.
 
-![WindowCloak 演示](assets/demo.gif)
+[中文说明](README_ZH.md)
 
-> 按一下**后侧键**：压在 2 号工作表上的 3 号参考窗淡成 45% 半透明纱幕并鼠标穿透，键盘焦点自动交给下面的 2 号（琥珀描边 +「焦点」牌）——直接点穿它：点击落在 2 号上（计数 +1）、点进被它盖住的输入框照抄打字，文字隔着纱幕出现。`Alt + 滚轮` 把清晰度从 45% 调到 30%，再按一下还原实体；**前侧键**指哪切哪换焦点。
+![WindowCloak demo](assets/demo.gif)
 
-## 核心交互
+## What it does
 
-| 操作 | 效果 |
-| :--- | :--- |
-| **鼠标前侧键**（可自定义） | 拦截应用原生“前进”，改为**极速一键切换窗口焦点**（原地连按在全部可见应用窗口间完整循环；主动悬停到非焦点窗口上按则直接切过去，零误触） |
-| **鼠标后侧键**（可自定义） | 当前焦点窗口**置顶 + 半透明（默认 45%）+ 鼠标穿透**（带 ~80ms 轻薄纱过渡）；再按一下立刻还原实体并交回焦点 |
-| **隐身时 `Alt + 滚轮`** | 实时微调画面清晰度（15%–95%），自动记住偏好；未隐身时不拦截滚轮 |
-| **左键点击托盘图标** | 正在隐身时一键顺滑还原 |
-| **右键托盘图标** | 一键还原、4 档清晰度预设、快捷键设置（侧键预设 + **自由自定义键盘组合键 / 鼠标侧键 / 中键**）、开关切窗、开机自启、安全退出 |
+- **Back side button** — cloak the focused window: always on top, see-through, click-through
+- **Forward side button** — switch to the next window
+- **Alt + mouse wheel** — change how clear the cloaked window is
+- **Left-click tray icon** — restore the cloaked window
+- **Right-click tray icon** — opacity presets, custom hotkeys, startup, quit
 
-## 工程与体验细节
+The default cloak strength is 45%. You can take it from 15% to 95%.
 
-- **极致轻量**：纯 Rust 标准库 + 薄 Win32 FFI，零第三方 crate，单文件绿色免安装，常驻仅约 12–13 MB 内存，闲时零定时唤醒。
-- **焦点交接干净、切窗零卡顿**：窗口隐身瞬间自动把键盘焦点移交给底下正常窗口；侧键切窗采用与 Windows `Alt+Tab` 同款的窗口筛选标准，自动跳过附属浮窗、不可激活浮层、0×0 隐形宿主窗、正在隐身的窗口、系统壳与 UWP 后台幽灵窗（`DWMWA_CLOAKED`），并走原生 `SwitchToThisWindow` 极速路径；拖拽或按着修饰键（Ctrl/Shift/Alt/Win）时自动放行，不与软件快捷键打架。
-- **多层防翻车兜底**：
-  - 自动保护桌面、任务栏、托盘弹窗不被误隐身；
-  - 遇到管理员权限窗口会温和气泡提示并回滚，绝不进入假状态；
-  - 正常退出、系统关机/注销、乃至极端 panic 都有无锁紧急恢复，保证窗口不会卡死在穿透状态；
-  - 监听 `TaskbarCreated`，任务栏重启后自动补回托盘图标；
-  - 单实例互斥锁，防止重复启动导致双钩子冲突。
+## Download
 
-## 从源码构建
+1. Open [Releases](https://github.com/RainSnowYY/WindowCloak/releases) and download `WindowCloak.exe`.
+2. Run it. A tray icon appears.
+3. Focus a window and press the back side button.
 
-需要 Rust 工具链（Edition 2024，Windows 平台）：
+Windows may show a SmartScreen prompt because the file is unsigned. Choose **More info**, then **Run anyway**.
+
+Needs Windows 10 or 11. No installer, no account, no network. Settings are saved next to the exe as `cloak.cfg`.
+
+## Build
 
 ```powershell
 cargo test
 cargo clippy --all-targets -- -D warnings
 cargo build --release
 ```
-
-编译产物位于 `target/release/WindowCloak.exe`，复制到任意目录双击即可运行（配置保存于同目录 `cloak.cfg`）。
 
 ## License
 
