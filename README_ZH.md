@@ -1,6 +1,16 @@
 # WindowCloak · 窗口隐身斗篷
 
-> **零外部依赖 · ~295 KB 单文件 · 原生 Rust Win32 托盘小工具**  
+把任意 Windows 窗口变成一张硫酸纸：半透明、置顶、鼠标穿透，照着参考图、公式或文档干活时不用来回切换窗口。
+
+[![最新版本](https://img.shields.io/github/v/release/RainSnowYY/WindowCloak?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/RainSnowYY/WindowCloak/releases/latest)
+![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
+[![许可证: MIT](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-blue.svg)](LICENSE)
+
+**[⬇ 下载 WindowCloak.exe](https://github.com/RainSnowYY/WindowCloak/releases/latest/download/WindowCloak.exe)**
+
+[English](README.md)
+
+> **零外部依赖 · ~160 KB 单文件 · 原生 Rust Win32 托盘小工具**  
 > 给任意窗口披上一层可调透明度的半透明纱幕并开启鼠标穿透，像屏幕前叠了张硫酸纸；再配一枚干净不误触的侧键切窗，照着参考图、公式或文档干活再也不用反复来回切窗口。
 
 ## 演示
@@ -30,6 +40,16 @@
   - 监听 `TaskbarCreated`，任务栏重启后自动补回托盘图标；
   - 单实例互斥锁，防止重复启动导致双钩子冲突。
 
+## 下载
+
+1. 打开 [Releases](https://github.com/RainSnowYY/WindowCloak/releases)，下载 `WindowCloak.exe`。
+2. 运行后会出现一个托盘图标。
+3. 选中一个窗口，按下鼠标后侧键。
+
+由于文件没有代码签名，Windows 可能会弹出 SmartScreen 提示。选择 **更多信息**，再选择 **仍要运行**。
+
+需要 Windows 10 或 11。无需安装，无需账号，无需联网。设置保存在 exe 同目录下的 `cloak.cfg` 中。
+
 ## 从源码构建
 
 需要 Rust 工具链（Edition 2024，Windows 平台）：
@@ -45,3 +65,8 @@ cargo build --release
 ## License
 
 [MIT](LICENSE)
+
+## 我做的其他 Windows 小工具
+
+- [Taskbar Neon Cat](https://github.com/RainSnowYY/taskbar-neon-cat)：一只住在 Windows 任务栏上的紫色小像素猫，会随着本机编程助手的工作状态切换姿势。
+- [TaskbarWeather](https://github.com/RainSnowYY/taskbar-weather)：Windows 任务栏上的四季小世界：雪人、樱花、雨天和秋天的落叶。
