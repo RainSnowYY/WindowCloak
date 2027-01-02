@@ -1,8 +1,14 @@
 # WindowCloak
 
-Turn the focused window into a sheet of tracing paper.
+Turn any Windows window into a sheet of tracing paper: translucent, always on top, and click-through, so you can follow a reference image, formula, or document without switching back and forth.
 
-It stays on top, goes translucent, and lets clicks pass through to the window underneath. A second side button switches windows. One `WindowCloak.exe`, **295 KB**, offline.
+[![Latest release](https://img.shields.io/github/v/release/RainSnowYY/WindowCloak)](https://github.com/RainSnowYY/WindowCloak/releases/latest)
+![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+**[⬇ Download WindowCloak.exe](https://github.com/RainSnowYY/WindowCloak/releases/latest/download/WindowCloak.exe)**
+
+A second side button switches windows. One `WindowCloak.exe`, **160 KB**, offline.
 
 [中文说明](README_ZH.md)
 
@@ -39,3 +45,8 @@ cargo build --release
 ## License
 
 [MIT](LICENSE)
+
+## More tiny Windows tools by me
+
+- [Taskbar Neon Cat](https://github.com/RainSnowYY/taskbar-neon-cat): A tiny purple pixel cat that lives on your Windows taskbar and changes pose as your local coding agents work.
+- [TaskbarWeather](https://github.com/RainSnowYY/taskbar-weather): A tiny animated four-season world on your Windows taskbar: snowmen, sakura, rain, and autumn leaves.
