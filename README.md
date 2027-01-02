@@ -6,11 +6,33 @@ Turn any Windows window into a sheet of tracing paper: translucent, always on to
 ![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**[⬇ Download WindowCloak.exe](https://github.com/RainSnowYY/WindowCloak/releases/latest/download/WindowCloak.exe)**
-
 A second side button switches windows. One `WindowCloak.exe`, **160 KB**, offline.
 
 [中文说明](README_ZH.md)
+
+## Install
+
+In PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/RainSnowYY/WindowCloak/main/install.ps1 | iex
+```
+
+That downloads the latest release, installs it to `%LOCALAPPDATA%\Programs\WindowCloak`, adds a Start Menu shortcut, and launches the tray app. Run the same command again to update. Your `cloak.cfg` is kept.
+
+Start with Windows:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/RainSnowYY/WindowCloak/main/install.ps1))) -Startup
+```
+
+Uninstall (settings stay unless you add `-Purge`):
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/RainSnowYY/WindowCloak/main/install.ps1))) -Uninstall
+```
+
+Alternatively, **[download WindowCloak.exe](https://github.com/RainSnowYY/WindowCloak/releases/latest/download/WindowCloak.exe)** and run it.
 
 ![WindowCloak demo](assets/demo.gif)
 
@@ -32,7 +54,7 @@ The default cloak strength is 45%. You can take it from 15% to 95%.
 
 Windows may show a SmartScreen prompt because the file is unsigned. Choose **More info**, then **Run anyway**.
 
-Needs Windows 10 or 11. No installer, no account, no network. Settings are saved next to the exe as `cloak.cfg`.
+Needs Windows 10 or 11. No account. After the first launch the app works offline. Settings are saved next to the exe as `cloak.cfg`.
 
 ## Build
 
