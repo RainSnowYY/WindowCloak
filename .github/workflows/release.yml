@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing v* tag to build and upload (for example v0.1.0)
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -12,11 +18,44 @@ jobs:
   build-windows:
     runs-on: windows-latest
     steps:
+      - name: Resolve release tag
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tag="${{ inputs.tag }}"
+            if [ -z "$tag" ]; then
+              tag="${GITHUB_REF_NAME}"
+            fi
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
+          case "$tag" in
+            v*) ;;
+            *)
+              echo "Release tag must start with v, got: ${tag}"
+              exit 1
+              ;;
+          esac
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
 
       - uses: dtolnay/rust-toolchain@stable
         with:
+          targets: x86_64-pc-windows-msvc
           components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Confirm MSVC toolchain
+        shell: bash
+        run: |
+          rustc -vV
+          rustc -vV | grep -Eq 'host: .*windows-msvc'
 
       - name: Test and Lint
         run: |
@@ -24,10 +63,24 @@ jobs:
           cargo clippy --all-targets -- -D warnings
 
       - name: Build Release
-        run: cargo build --release
+        run: cargo build --release --target x86_64-pc-windows-msvc
 
-      - name: Create GitHub Release
+      - name: Package WindowCloak.exe and SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="target/x86_64-pc-windows-msvc/release/WindowCloak.exe"
+          test -f "$src"
+          cp "$src" WindowCloak.exe
+          sha256sum WindowCloak.exe > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Upload GitHub Release assets
         uses: softprops/action-gh-release@v2
         with:
-          files: target/release/WindowCloak.exe
+          tag_name: ${{ steps.meta.outputs.tag }}
+          files: |
+            WindowCloak.exe
+            SHA256SUMS
+          fail_on_unmatched_files: true
           generate_release_notes: true

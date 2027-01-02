@@ -6,9 +6,31 @@
 ![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
 [![许可证: MIT](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-blue.svg)](LICENSE)
 
-**[⬇ 下载 WindowCloak.exe](https://github.com/RainSnowYY/WindowCloak/releases/latest/download/WindowCloak.exe)**
-
 [English](README.md)
+
+## 安装
+
+在 PowerShell 中执行：
+
+```powershell
+irm https://raw.githubusercontent.com/RainSnowYY/WindowCloak/main/install.ps1 | iex
+```
+
+脚本会下载最新版本，安装到 `%LOCALAPPDATA%\Programs\WindowCloak`，添加开始菜单快捷方式并启动托盘程序。再次运行同一条命令即可更新，已有的 `cloak.cfg` 会保留。
+
+开机自启：
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/RainSnowYY/WindowCloak/main/install.ps1))) -Startup
+```
+
+卸载（默认保留设置，加上 `-Purge` 才会删除）：
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/RainSnowYY/WindowCloak/main/install.ps1))) -Uninstall
+```
+
+也可以直接 **[下载 WindowCloak.exe](https://github.com/RainSnowYY/WindowCloak/releases/latest/download/WindowCloak.exe)** 后运行。
 
 > **零外部依赖 · ~160 KB 单文件 · 原生 Rust Win32 托盘小工具**  
 > 给任意窗口披上一层可调透明度的半透明纱幕并开启鼠标穿透，像屏幕前叠了张硫酸纸；再配一枚干净不误触的侧键切窗，照着参考图、公式或文档干活再也不用反复来回切窗口。
@@ -48,7 +70,7 @@
 
 由于文件没有代码签名，Windows 可能会弹出 SmartScreen 提示。选择 **更多信息**，再选择 **仍要运行**。
 
-需要 Windows 10 或 11。无需安装，无需账号，无需联网。设置保存在 exe 同目录下的 `cloak.cfg` 中。
+需要 Windows 10 或 11。无需账号。首次启动后即可离线使用。设置保存在 exe 同目录下的 `cloak.cfg` 中。
 
 ## 从源码构建
 
