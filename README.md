@@ -6,9 +6,11 @@ Turn any Windows window into a sheet of tracing paper: translucent, always on to
 ![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A second side button switches windows. One `WindowCloak.exe`, **160 KB**, offline.
+The back side button cloaks the focused window; the forward side button switches windows. One `WindowCloak.exe`, **160 KB**, offline.
 
 [中文说明](README_ZH.md)
+
+![WindowCloak demo](assets/demo.gif)
 
 ## Install
 
@@ -33,8 +35,6 @@ Uninstall (settings stay unless you add `-Purge`):
 ```
 
 Alternatively, **[download WindowCloak.exe](https://github.com/RainSnowYY/WindowCloak/releases/latest/download/WindowCloak.exe)** and run it.
-
-![WindowCloak demo](assets/demo.gif)
 
 ## What it does
 
